@@ -84,10 +84,10 @@ Move Board::getBestMoveTime(int maxDepth, int timeLimitMs, bool printInfo) {
             bestEval = whiteTurn ? INT_MIN : INT_MAX;
             iterBest = moves[0];
 
+            bool firstMove = true;
             for (Move& mv : moves) {
-                makeMove(mv);
-                int eval = minimax(d - 1, 1, !whiteTurn, alpha, beta);
-                undoMove(mv);
+                int eval = searchMove(mv, d, 0, whiteTurn, alpha, beta, firstMove, 0);
+                firstMove = false;
                 if (stopped()) break;
                 bool better = whiteTurn ? (eval > bestEval) : (eval < bestEval);
                 if (better) { bestEval = eval; iterBest = mv; }
@@ -189,6 +189,34 @@ int Board::quiescence(int alpha, int beta, bool maximizingPlayer) {
     return maximizingPlayer ? alpha : beta;
 }
 
+// Plays m, searches the resulting position, and takes m back.
+//
+// Principal variation search: moves are ordered best-first, so only the first gets the
+// full window. The rest get a one-point window that just asks "is this better than the
+// best so far?", which prunes far more; the few that are get searched again in full.
+// `reduction` makes that first quick look shallower.
+int Board::searchMove(Move& m, int depth, int ply, bool maximizingPlayer, int alpha, int beta,
+                      bool firstMove, int reduction) {
+    auto search = [&](int d, int a, int b) { return minimax(d, ply + 1, !maximizingPlayer, a, b); };
+
+    makeMove(m);
+    int val;
+    if (firstMove) {
+        val = search(depth - 1, alpha, beta);
+    } else {
+        // alpha/beta is finite here: the first move has already set it
+        int lo = maximizingPlayer ? alpha     : beta - 1;
+        int hi = maximizingPlayer ? alpha + 1 : beta;
+        auto improves = [&] { return maximizingPlayer ? val > alpha : val < beta; };
+
+        val = search(depth - 1 - reduction, lo, hi);
+        if (reduction > 0 && improves()) val = search(depth - 1, lo, hi);
+        if (val > alpha && val < beta)   val = search(depth - 1, alpha, beta);
+    }
+    undoMove(m);
+    return val;
+}
+
 int Board::minimax(int depth, int ply, bool maximizingPlayer, int alpha, int beta, bool nullMoveAllowed) {
     if (shouldStop()) return 0; // result is discarded by the caller once stopped
     if (ply >= MAX_PLY) return evaluate();
@@ -277,17 +305,9 @@ int Board::minimax(int depth, int ply, bool maximizingPlayer, int alpha, int bet
         int moveCount = 0;
         for (Move& m : moves) {
             bool isQuiet = (m.captured == '.' && m.promotion == '.');
-            bool doLMR   = depth >= 3 && moveCount >= 4 && isQuiet && !inCheck;
-            makeMove(m);
-            int val;
-            if (doLMR) {
-                val = minimax(depth - 2, ply + 1, false, alpha, beta, true);
-                if (val > alpha)
-                    val = minimax(depth - 1, ply + 1, false, alpha, beta, true);
-            } else {
-                val = minimax(depth - 1, ply + 1, false, alpha, beta, true);
-            }
-            undoMove(m);
+            // Late move reduction: quiet moves ordered late are searched one ply shallower first
+            int reduction = (depth >= 3 && moveCount >= 4 && isQuiet && !inCheck) ? 1 : 0;
+            int val = searchMove(m, depth, ply, true, alpha, beta, moveCount == 0, reduction);
             moveCount++;
             if (val > best) { best = val; bestMoveInNode = m; }
             if (best > alpha) alpha = best;
@@ -305,17 +325,9 @@ int Board::minimax(int depth, int ply, bool maximizingPlayer, int alpha, int bet
         int moveCount = 0;
         for (Move& m : moves) {
             bool isQuiet = (m.captured == '.' && m.promotion == '.');
-            bool doLMR   = depth >= 3 && moveCount >= 4 && isQuiet && !inCheck;
-            makeMove(m);
-            int val;
-            if (doLMR) {
-                val = minimax(depth - 2, ply + 1, true, alpha, beta, true);
-                if (val < beta)
-                    val = minimax(depth - 1, ply + 1, true, alpha, beta, true);
-            } else {
-                val = minimax(depth - 1, ply + 1, true, alpha, beta, true);
-            }
-            undoMove(m);
+            // Late move reduction: quiet moves ordered late are searched one ply shallower first
+            int reduction = (depth >= 3 && moveCount >= 4 && isQuiet && !inCheck) ? 1 : 0;
+            int val = searchMove(m, depth, ply, false, alpha, beta, moveCount == 0, reduction);
             moveCount++;
             if (val < best) { best = val; bestMoveInNode = m; }
             if (best < beta) beta = best;

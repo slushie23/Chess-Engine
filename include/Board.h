@@ -51,6 +51,8 @@ private:
     void initZobrist();
     uint64_t computeHash() const;
     int pieceIndex(char piece) const;
+    int searchMove(Move& m, int depth, int ply, bool maximizingPlayer, int alpha, int beta,
+                   bool firstMove, int reduction);
     int quiescence(int alpha, int beta, bool maximizingPlayer);
     int kingSafety(bool white, uint64_t enemyAttacks, const int pawnsPerFile[8]) const;
     bool hasNonPawnMaterial(bool white) const;
