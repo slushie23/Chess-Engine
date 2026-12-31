@@ -12,5 +12,11 @@ include_directories(include)
 
 add_executable(chess
     src/main.cpp
+    src/Uci.cpp
+    src/Interactive.cpp
+    src/Bench.cpp
     src/Board.cpp
+    src/MoveGen.cpp
+    src/Search.cpp
+    src/Evaluate.cpp
 )

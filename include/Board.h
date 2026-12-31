@@ -51,6 +51,7 @@ private:
     int pieceIndex(char piece) const;
     int quiescence(int alpha, int beta, bool maximizingPlayer);
     int kingSafety(bool white, uint64_t enemyAttacks, const int pawnsPerFile[8]) const;
+    bool hasNonPawnMaterial(bool white) const;
     int countMobility(int r, int c, uint64_t& attacks) const;
 
 public:
@@ -62,7 +63,9 @@ public:
     void setFromFen(const std::string& fen);
     Move parseUciMove(const std::string& uci);
     std::string moveToUci(const Move& m) const;
-    Move getBestMoveTime(int maxDepth, int timeLimitMs);
+    // Best move for whiteTurn's side; timeLimitMs 0 = no limit, printInfo = UCI "info" lines
+    Move getBestMoveTime(int maxDepth, int timeLimitMs, bool printInfo = true);
+    void clearSearchState(); // call on a new game; setting a position keeps the table
 
     void printBoard();
     void movePiece(int fromR, int fromC, int toR, int toC);
@@ -82,7 +85,6 @@ public:
     void makeMove(Move& move);
     void undoMove(const Move& move);
     int minimax(int depth, int ply, bool maximizingPlayer, int alpha, int beta, bool nullMoveAllowed = true);
-    Move getBestMove(int depth, bool whiteTurn);
 
     // Legal moves for the side; capturesOnly limits it to moves onto enemy pieces (for quiescence)
     std::vector<Move> generateAllMoves(bool whiteTurn, bool capturesOnly = false);
