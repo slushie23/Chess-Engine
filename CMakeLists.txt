@@ -10,6 +10,8 @@ endif()
 
 include_directories(include)
 
+find_package(Threads REQUIRED)
+
 add_executable(chess
     src/main.cpp
     src/Uci.cpp
@@ -20,3 +22,5 @@ add_executable(chess
     src/Search.cpp
     src/Evaluate.cpp
 )
+
+target_link_libraries(chess PRIVATE Threads::Threads)

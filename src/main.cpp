@@ -27,7 +27,7 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    ios::sync_with_stdio(false);
+    // Leave cout synced with stdio: the UCI and search threads both write to it
     cin.tie(nullptr);
     runUCI();
     return 0;

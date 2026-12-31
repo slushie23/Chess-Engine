@@ -52,7 +52,7 @@ Move Board::getBestMoveTime(int maxDepth, int timeLimitMs, bool printInfo) {
     searchStart   = steady_clock::now();
     searchLimitMs = timeLimitMs;
     nodes = 0;
-    stopRequested = false;
+    timeUp = false;
     maxDepth = min(maxDepth, MAX_PLY);
 
     vector<Move> moves = generateAllMoves(whiteTurn);
@@ -63,7 +63,7 @@ Move Board::getBestMoveTime(int maxDepth, int timeLimitMs, bool printInfo) {
     int prevScore = 0;
 
     for (int d = 1; d <= maxDepth; d++) {
-        if (stopRequested) break;
+        if (stopped()) break;
         // Each iteration costs several times the previous one, so don't start
         // a new one once half the budget is gone — it almost certainly won't finish.
         if (timeLimitMs > 0 && d > 1) {
@@ -88,7 +88,7 @@ Move Board::getBestMoveTime(int maxDepth, int timeLimitMs, bool printInfo) {
                 makeMove(mv);
                 int eval = minimax(d - 1, 1, !whiteTurn, alpha, beta);
                 undoMove(mv);
-                if (stopRequested) break;
+                if (stopped()) break;
                 bool better = whiteTurn ? (eval > bestEval) : (eval < bestEval);
                 if (better) { bestEval = eval; iterBest = mv; }
                 // Later moves only matter if they beat the best so far
@@ -96,7 +96,7 @@ Move Board::getBestMoveTime(int maxDepth, int timeLimitMs, bool printInfo) {
                 else           beta  = min(beta,  bestEval);
                 if (alpha >= beta) break; // outside the aspiration window
             }
-            if (stopRequested) break;
+            if (stopped()) break;
 
             if (attempt == 0 && d >= 3 && (bestEval <= windowLow || bestEval >= windowHigh)) {
                 alpha = INT_MIN; beta = INT_MAX; // widen to full window and retry
@@ -106,7 +106,7 @@ Move Board::getBestMoveTime(int maxDepth, int timeLimitMs, bool printInfo) {
         }
 
         // An interrupted iteration's scores are unreliable — keep the last completed result
-        if (stopRequested) break;
+        if (stopped()) break;
 
         prevScore = bestEval;
         bestMove  = iterBest;
@@ -135,15 +135,15 @@ Move Board::getBestMoveTime(int maxDepth, int timeLimitMs, bool printInfo) {
 }
 
 bool Board::shouldStop() {
-    if (stopRequested.load(std::memory_order_relaxed)) return true;
+    if (stopped()) return true;
     ++nodes;
     // Reading the clock is relatively expensive, so only do it every 2048 nodes
     if (searchLimitMs > 0 && (nodes & 2047) == 0) {
         using namespace std::chrono;
         auto ms = duration_cast<milliseconds>(steady_clock::now() - searchStart).count();
-        if (ms >= searchLimitMs) stopRequested = true;
+        if (ms >= searchLimitMs) timeUp = true;
     }
-    return stopRequested.load(std::memory_order_relaxed);
+    return stopped();
 }
 
 // Sorts moves best-first, scoring each move once rather than on every comparison
@@ -330,7 +330,7 @@ int Board::minimax(int depth, int ply, bool maximizingPlayer, int alpha, int bet
         }
     }
 
-    if (stopRequested) return best; // don't store scores from an aborted search
+    if (stopped()) return best; // don't store scores from an aborted search
 
     TTEntry& slot = transpositionTable[hash % TT_SIZE];
     slot.key   = hash;

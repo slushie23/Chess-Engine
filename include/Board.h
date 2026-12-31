@@ -44,6 +44,8 @@ private:
     std::chrono::steady_clock::time_point searchStart;
     long long searchLimitMs = 0; // 0 = no time limit
     uint64_t  nodes = 0;
+    bool      timeUp = false;    // this search has used its time budget
+    bool stopped() const { return timeUp || stopRequested.load(std::memory_order_relaxed); }
     bool shouldStop();
 
     void initZobrist();
@@ -56,7 +58,7 @@ private:
 
 public:
     bool whiteTurn;
-    std::atomic<bool> stopRequested{false}; // set by UCI "stop" or when time runs out
+    std::atomic<bool> stopRequested{false}; // set and cleared by the UCI thread to abort a search
 
     Board();
     void resetToStart();

@@ -1,16 +1,43 @@
 #include "../include/Board.h"
 #include "../include/Modes.h"
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 
 using namespace std;
 
 // ── UCI protocol loop (for Arena / Cute Chess / Lichess) ─────────────────────
 
+// The search runs on its own thread so this loop can keep reading commands.
+// The board belongs to that thread until it is joined, so anything that touches
+// the board must call finishSearch() or stopSearch() first.
+
+static void finishSearch(thread& search) {
+    if (search.joinable()) search.join();
+}
+
+static void stopSearch(Board& board, thread& search) {
+    board.stopRequested = true;
+    finishSearch(search);
+}
+
+static void searchAndReport(Board& board, int depth, int timeLimitMs, bool infinite) {
+    Move best = board.getBestMoveTime(depth, timeLimitMs);
+    // UCI forbids answering "go infinite" before "stop", even if the search is done
+    while (infinite && !board.stopRequested)
+        this_thread::sleep_for(chrono::milliseconds(2));
+    // Send the line as one string so it can't interleave with the UCI thread's output
+    string reply = "bestmove " + (best.fromR < 0 ? string("0000") : board.moveToUci(best)) + "\n";
+    cout << reply << flush;
+}
+
 void runUCI() {
     Board board;
+    thread search;
+    bool infinite = false;
     string line;
 
     while (getline(cin, line)) {
@@ -28,10 +55,12 @@ void runUCI() {
             cout.flush();
         }
         else if (line == "ucinewgame") {
+            stopSearch(board, search);
             board.clearSearchState();
             board.resetToStart();
         }
         else if (line.rfind("position", 0) == 0) {
+            stopSearch(board, search);
             string rest = line.size() > 9 ? line.substr(9) : "";
             string posPart = rest, movesPart = "";
             size_t mi = rest.find(" moves");
@@ -57,6 +86,8 @@ void runUCI() {
             }
         }
         else if (line.rfind("go", 0) == 0) {
+            stopSearch(board, search);
+            infinite = false;
             int depth = 6, timeLimitMs = 0;
             int wtime = 0, btime = 0, winc = 0, binc = 0, movestogo = 0;
 
@@ -71,10 +102,13 @@ void runUCI() {
                 else if (token == "winc")      iss >> winc;
                 else if (token == "binc")      iss >> binc;
                 else if (token == "movestogo") iss >> movestogo;
-                else if (token == "infinite")  { depth = 7; timeLimitMs = 0; }
+                else if (token == "infinite")  infinite = true;
             }
 
-            if (wtime > 0 || btime > 0) {
+            if (infinite) {
+                depth = 100;
+                timeLimitMs = 0;
+            } else if (wtime > 0 || btime > 0) {
                 int myTime = board.whiteTurn ? wtime : btime;
                 int myInc  = board.whiteTurn ? winc  : binc;
                 // Use movestogo when provided; otherwise assume ~25 moves remaining
@@ -85,16 +119,20 @@ void runUCI() {
                 depth = 100;
             }
 
-            Move best = board.getBestMoveTime(depth, timeLimitMs);
-            cout << "bestmove " << (best.fromR < 0 ? "0000" : board.moveToUci(best)) << "\n";
-            cout.flush();
+            // Cleared here, not in the search, so an immediate "stop" can't be lost
+            board.stopRequested = false;
+            search = thread(searchAndReport, ref(board), depth, timeLimitMs, infinite);
         }
         else if (line == "stop") {
-            // Single-threaded: search already finished and bestmove already sent.
-            // Nothing to do, but we must not crash on this command.
+            stopSearch(board, search); // the search thread sends bestmove
         }
         else if (line == "quit") {
+            stopSearch(board, search);
             break;
         }
     }
+
+    // Input closed without "quit": let a limited search finish, but end an infinite one
+    if (infinite) stopSearch(board, search);
+    finishSearch(search);
 }
