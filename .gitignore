@@ -42,3 +42,14 @@
 
 # CMake build output
 build/
+
+# Local notes (README.md is already tracked, so it stays in the repo)
+*.md
+
+# Python
+__pycache__/
+.venv/
+
+# Web app and secrets
+node_modules/
+.env
